@@ -1,0 +1,162 @@
+// prisma/schema.prisma
+// Streak Habit Tracker — Complete Database Schema
+// Run: npx prisma db push
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────
+// USERS
+// ─────────────────────────────────────────
+model User {
+  id                  String    @id @default(uuid())
+  name                String
+  email               String    @unique
+  password            String?   // null for Google OAuth users
+  googleId            String?   @unique
+  authProvider        String    @default("email") // "email" | "google"
+  avatarUrl           String?
+  emailVerified       Boolean   @default(false)
+  verificationToken   String?
+  resetToken          String?
+  resetTokenExpiry    DateTime?
+  xp                  Int       @default(0)
+  level               Int       @default(1)
+  pushToken           String?
+  notificationsOn     Boolean   @default(true)
+  theme               String    @default("dark")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  lastLoginAt         DateTime?
+
+  // Relations
+  habits      Habit[]
+  habitLogs   HabitLog[]
+  userBadges  UserBadge[]
+  categories  Category[]
+
+  @@index([email])
+  @@index([googleId])
+  @@map("users")
+}
+
+// ─────────────────────────────────────────
+// CATEGORIES
+// ─────────────────────────────────────────
+model Category {
+  id        String   @id @default(uuid())
+  name      String
+  icon      String   @default("A")
+  color     String   @default("#7c6dff")
+  isSystem  Boolean  @default(false)
+  userId    String?  // null = system category
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  habits Habit[]
+
+  @@index([userId])
+  @@map("categories")
+}
+
+// ─────────────────────────────────────────
+// HABITS
+// ─────────────────────────────────────────
+model Habit {
+  id               String   @id @default(uuid())
+  userId           String
+  categoryId       String?
+  name             String
+  description      String?
+  icon             String   @default("A")
+  color            String   @default("#7c6dff")
+  priority         String   @default("medium") // low | medium | high
+  frequency        String   @default("daily")  // daily | weekly | custom
+  frequencyDays    Int[]    @default([1, 2, 3, 4, 5, 6, 7]) // 1=Mon…7=Sun
+  reminderTime     String?  // "08:00"
+  reminderEnabled  Boolean  @default(false)
+  targetDays       Int      @default(0)
+  xpPerCompletion  Int      @default(10)
+  currentStreak    Int      @default(0)
+  longestStreak    Int      @default(0)
+  totalCompletions Int      @default(0)
+  isActive         Boolean  @default(true)
+  isArchived       Boolean  @default(false)
+  sortOrder        Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  logs     HabitLog[]
+
+  @@index([userId])
+  @@index([userId, isActive, isArchived])
+  @@map("habits")
+}
+
+// ─────────────────────────────────────────
+// HABIT LOGS (Daily Tracking)
+// ─────────────────────────────────────────
+model HabitLog {
+  id          String   @id @default(uuid())
+  habitId     String
+  userId      String
+  status      String   // "done" | "skipped"
+  note        String?
+  mood        Int?     // 1-5
+  xpEarned    Int      @default(0)
+  date        String   // "YYYY-MM-DD" — user's local date
+  completedAt DateTime @default(now())
+
+  habit Habit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([habitId, date]) // ONE log per habit per day
+  @@index([userId, date])
+  @@index([habitId])
+  @@map("habit_logs")
+}
+
+// ─────────────────────────────────────────
+// BADGES (System-wide definitions)
+// ─────────────────────────────────────────
+model Badge {
+  id             String @id @default(uuid())
+  name           String
+  description    String
+  icon           String // single letter or SVG ref
+  color          String @default("#f59e0b")
+  conditionType  String // "streak" | "total" | "special"
+  conditionValue Int    @default(0)
+  xpReward       Int    @default(50)
+  isActive       Boolean @default(true)
+
+  userBadges UserBadge[]
+
+  @@map("badges")
+}
+
+// ─────────────────────────────────────────
+// USER BADGES (Earned badges)
+// ─────────────────────────────────────────
+model UserBadge {
+  id       String   @id @default(uuid())
+  userId   String
+  badgeId  String
+  earnedAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge Badge @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, badgeId])
+  @@index([userId])
+  @@map("user_badges")
+}
